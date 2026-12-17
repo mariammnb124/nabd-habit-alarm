@@ -36,7 +36,23 @@ class AlarmReceiver : BroadcastReceiver() {
 }
 
 object AlarmScheduler {
+
+    /**
+     * بيعيد تسجيل كل المنبهات المحفوظة. بيتنادى بعد إعادة تشغيل الموبايل،
+     * وبعد تحديث التطبيق، ومع كل فتح للتطبيق كخط أمان إضافي.
+     */
+    fun rescheduleAll(context: Context) {
+        HabitStorage.loadHabits(context).forEach { habit ->
+            if (habit.hasAlarm && habit.isEnabled) {
+                scheduleHabit(context, habit)
+            } else {
+                cancelHabit(context, habit.id)
+            }
+        }
+    }
+
     fun scheduleHabit(context: Context, habit: HabitAlarm) {
+        if (!habit.hasAlarm || !habit.isEnabled) return
         val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
         val intent = Intent(context, AlarmReceiver::class.java).apply {
             putExtra(WatchRingService.EXTRA_HABIT_ID, habit.id)
@@ -61,14 +77,14 @@ object AlarmScheduler {
             }
         }
 
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            if (alarmManager.canScheduleExactAlarms()) {
-                alarmManager.setExactAndAllowWhileIdle(
-                    AlarmManager.RTC_WAKEUP,
-                    calendar.timeInMillis,
-                    pendingIntent
-                )
-            }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !alarmManager.canScheduleExactAlarms()) {
+            // إذن المنبهات الدقيقة مقفول: بنسجل منبه تقريبي بدل ما التطبيق يسكت
+            // من غير أي منبه، وواجهة التطبيق بتشرح للمستخدمة إنه ممكن يتأخر.
+            alarmManager.setAndAllowWhileIdle(
+                AlarmManager.RTC_WAKEUP,
+                calendar.timeInMillis,
+                pendingIntent
+            )
         } else {
             alarmManager.setExactAndAllowWhileIdle(
                 AlarmManager.RTC_WAKEUP,

@@ -86,6 +86,8 @@ class WatchRingService : Service() {
             .setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
             .setPriority(NotificationCompat.PRIORITY_MAX)
             .setCategory(NotificationCompat.CATEGORY_ALARM)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .setDefaults(NotificationCompat.DEFAULT_ALL)
             .setOngoing(true)
             .setFullScreenIntent(pendingIntent, true)
             .build()
@@ -140,6 +142,7 @@ class WatchRingService : Service() {
                 enableVibration(true)
                 vibrationPattern = longArrayOf(0, 800, 300, 800)
                 setSound(alarmSound, audioAttributes)
+                lockscreenVisibility = Notification.VISIBILITY_PUBLIC
             }
             val manager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
             manager.createNotificationChannel(channel)

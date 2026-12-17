@@ -45,6 +45,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import com.google.mlkit.vision.barcode.BarcodeScanning
 import com.google.mlkit.vision.common.InputImage
 import java.util.Calendar
@@ -94,15 +96,33 @@ fun NabdAppScreen(initialActiveAlarmId: Int) {
         }
         permissionLauncher.launch(perms.toTypedArray())
 
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
-            if (!alarmManager.canScheduleExactAlarms()) {
-                val intent = Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM).apply {
-                    data = Uri.parse("package:${context.packageName}")
-                }
-                context.startActivity(intent)
+        // إعادة تسجيل كل المنبهات مع كل فتح للتطبيق: لو الموبايل اترسترت وإذاعة
+        // إعادة التشغيل متوصلتش، أول ما التطبيق يتفتح المنبهات بترجع تاني.
+        AlarmScheduler.rescheduleAll(context)
+
+        // بنسأل عن إذن المنبهات الدقيقة مرة واحدة بس، وبعد كده التنبيه فوق بيوضح الحالة.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !AlarmPermission.canScheduleExactAlarms(context)) {
+            val prefs = context.getSharedPreferences("nabd_permissions", Context.MODE_PRIVATE)
+            if (!prefs.getBoolean("asked_exact_alarm", false)) {
+                prefs.edit().putBoolean("asked_exact_alarm", true).apply()
+                AlarmPermission.openExactAlarmSettings(context)
             }
         }
+    }
+
+    // حالة أذونات المنبه، بتتحدث كل مرة التطبيق يرجع للمقدمة (بعد ما المستخدمة تخرج من الإعدادات)
+    var exactAlarmAllowed by remember { mutableStateOf(AlarmPermission.canScheduleExactAlarms(context)) }
+    var fullScreenAllowed by remember { mutableStateOf(AlarmPermission.canUseFullScreenIntent(context)) }
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                exactAlarmAllowed = AlarmPermission.canScheduleExactAlarms(context)
+                fullScreenAllowed = AlarmPermission.canUseFullScreenIntent(context)
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
     val activeHabit = habits.find { it.id == activeAlarmId }
@@ -180,6 +200,15 @@ fun NabdAppScreen(initialActiveAlarmId: Int) {
                 .padding(padding)
                 .padding(horizontal = 16.dp, vertical = 12.dp)
         ) {
+            if (!exactAlarmAllowed || !fullScreenAllowed) {
+                AlarmPermissionNotice(
+                    exactAlarmAllowed = exactAlarmAllowed,
+                    fullScreenAllowed = fullScreenAllowed,
+                    onFixExactAlarm = { AlarmPermission.openExactAlarmSettings(context) },
+                    onFixFullScreen = { AlarmPermission.openFullScreenIntentSettings(context) }
+                )
+                Spacer(modifier = Modifier.height(10.dp))
+            }
             when (selectedTab) {
                 0 -> TodayTabContent(
                     habits = habits,
@@ -204,6 +233,7 @@ fun NabdAppScreen(initialActiveAlarmId: Int) {
                         HabitStorage.saveHabits(context, updated)
                         if (enabled && habit.hasAlarm) {
                             AlarmScheduler.scheduleHabit(context, habit.copy(isEnabled = true))
+                            AlarmPermission.warnIfInexact(context)
                         } else {
                             AlarmScheduler.cancelHabit(context, habit.id)
                         }
@@ -242,10 +272,64 @@ fun NabdAppScreen(initialActiveAlarmId: Int) {
                     HabitStorage.saveHabits(context, updated)
                     if (newHabit.hasAlarm && newHabit.isEnabled) {
                         AlarmScheduler.scheduleHabit(context, newHabit)
+                        AlarmPermission.warnIfInexact(context)
                     }
                     showAddDialog = false
                 }
             )
+        }
+    }
+}
+
+@Composable
+fun AlarmPermissionNotice(
+    exactAlarmAllowed: Boolean,
+    fullScreenAllowed: Boolean,
+    onFixExactAlarm: () -> Unit,
+    onFixFullScreen: () -> Unit
+) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(containerColor = Terracotta.copy(alpha = 0.18f))
+    ) {
+        Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
+            if (!exactAlarmAllowed) {
+                Text(
+                    text = "المنبه مش هيشتغل في وقته بالظبط",
+                    fontWeight = FontWeight.Bold,
+                    color = DeepSlate,
+                    fontSize = 14.sp
+                )
+                Spacer(modifier = Modifier.height(3.dp))
+                Text(
+                    text = "إذن «المنبهات والتذكيرات» مقفول، فالمنبه بيتسجل بشكل تقريبي وممكن يتأخر دقايق. لو حابة يشتغل في الثانية بالظبط، فعّليه من الإعدادات.",
+                    color = DeepSlate.copy(alpha = 0.8f),
+                    fontSize = 12.sp,
+                    lineHeight = 18.sp
+                )
+                TextButton(onClick = onFixExactAlarm, contentPadding = PaddingValues(0.dp)) {
+                    Text("فتح إعدادات المنبهات", color = DarkSage, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                }
+            }
+            if (!fullScreenAllowed) {
+                Text(
+                    text = "المنبه مش هيفتح الشاشة لوحده",
+                    fontWeight = FontWeight.Bold,
+                    color = DeepSlate,
+                    fontSize = 14.sp
+                )
+                Spacer(modifier = Modifier.height(3.dp))
+                Text(
+                    text = "إشعار المنبه مش مسموح يظهر فوق شاشة القفل، فهييجي كإشعار عادي بدل ما يفتح الشاشة. تقدري تسمحي بيه من الإعدادات.",
+                    color = DeepSlate.copy(alpha = 0.8f),
+                    fontSize = 12.sp,
+                    lineHeight = 18.sp
+                )
+                TextButton(onClick = onFixFullScreen, contentPadding = PaddingValues(0.dp)) {
+                    Text("فتح إعدادات الشاشة الكاملة", color = DarkSage, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                }
+            }
         }
     }
 }
