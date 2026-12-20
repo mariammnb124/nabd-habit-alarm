@@ -119,6 +119,8 @@ fun NabdAppScreen(initialActiveAlarmId: Int) {
             if (event == Lifecycle.Event.ON_RESUME) {
                 exactAlarmAllowed = AlarmPermission.canScheduleExactAlarms(context)
                 fullScreenAllowed = AlarmPermission.canUseFullScreenIntent(context)
+                // المهام اللي بتتحفظ من شاشة المشاركة لازم تظهر فوراً من غير ما التطبيق يتقفل ويتفتح
+                habits = HabitStorage.loadHabits(context)
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)

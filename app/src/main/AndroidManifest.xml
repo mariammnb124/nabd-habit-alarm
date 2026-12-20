@@ -33,6 +33,20 @@
             </intent-filter>
         </activity>
 
+        <!-- بتستقبل النص المشترك من تطبيق تاني (زي خطوات رفيق) وتحوّله مهام -->
+        <activity
+            android:name=".ShareReceiverActivity"
+            android:exported="true"
+            android:launchMode="singleTop"
+            android:label="Tick Tick"
+            android:theme="@android:style/Theme.Material.Light.NoActionBar">
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+        </activity>
+
         <receiver
             android:name=".AlarmReceiver"
             android:enabled="true"
